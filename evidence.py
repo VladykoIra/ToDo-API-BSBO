@@ -61,7 +61,7 @@ def call(method,path,code=200,body=None,role=""):
     if not op.count():
         op=page.locator('.opblock.opblock-'+method.lower()).filter(has=page.locator('.opblock-summary-path').filter(has_text=re.compile('^'+re.escape(key)+'$'))).first
     op.locator(".opblock-summary-control").click()
-    action=op.locator(".try-out__btn")
+    action=op.locator(".try-out__btn").first
     if "Try" in action.inner_text(): action.click()
     data={a.strip("{}"):b for a,b in zip(key.split("/"),route.path.split("/")) if a.startswith("{")}
     data.update({k:v[0] for k,v in parse_qs(route.query).items()})
@@ -70,19 +70,18 @@ def call(method,path,code=200,body=None,role=""):
     if body is not None:
         if path.endswith("/login"):
             for k,v in body.items():
-                row=op.locator("tr").filter(has=page.locator(".parameter__name").filter(has_text=k)).last
-                row.locator("input").first.fill(v)
+                op.locator('tr').filter(has=page.locator('.parameter__name').filter(has_text=k)).locator("input").first.fill(v)
         else:
-            op.locator("textarea.body-param__text").fill(json.dumps(body,ensure_ascii=False))
+            op.locator("textarea.body-param__text").first.fill(json.dumps(body,ensure_ascii=False))
     if path.endswith("?q=a"):
         op.locator("input").first.evaluate("(el)=>el.removeAttribute('minlength')")
     with page.expect_response(lambda r:r.request.method==method and urlsplit(r.url).path==route.path) as response:
-        op.locator("button.execute").click()
+        op.locator("button.execute").first.click()
     resp=response.value
     resp.finished()
     print("SHOT",role,method,path,resp.status,"expected",code)
     op.locator(".live-responses-table").wait_for()
-    page.wait_for_timeout(180)
+    page.wait_for_timeout(300)
     top=op.locator(".request-url").first
     bot=op.locator(".live-responses-table").first
     top.evaluate("(e)=>e.scrollIntoView({block:'start'})")
