@@ -1,0 +1,59 @@
+name: Practice evidence
+on:
+  push:
+    branches: [practice-checks]
+permissions:
+  contents: read
+jobs:
+  evidence:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        stage: [9, 10, 11, 12, 13]
+    env:
+      STAGE: ${{ matrix.stage }}
+      DISPLAY: ':97'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare isolated revision
+        run: |
+          mkdir src evidence
+          git archive $(python -c 'import json,os; print(json.load(open("revisions.json"))[os.environ["STAGE"]])') | tar x -C src
+          pip install -q -r src/requirements.txt playwright pillow swagger-ui-bundle
+          npm install --silent --prefix "$RUNNER_TEMP" swagger-ui-dist@5
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xterm xdotool openbox > /dev/null
+          curl -fsSL --retry 3 'https://update.code.visualstudio.com/latest/linux-x64/stable' -o /tmp/editor.tar.gz
+          tar xzf /tmp/editor.tar.gz -C /tmp
+          Xvfb :97 -screen 0 1240x780x24 >/tmp/display.log 2>&1 &
+          sleep 1
+          openbox >/tmp/window.log 2>&1 &
+          sleep 1
+      - name: Temporary PostgreSQL with TLS
+        if: matrix.stage >= 12
+        run: |
+          sudo systemctl start postgresql
+          PASS=$(openssl rand -hex 20)
+          echo "::add-mask::$PASS"
+          sudo -u postgres psql -c "CREATE ROLE learner WITH LOGIN PASSWORD '$PASS'" -c 'CREATE DATABASE todo OWNER learner'
+          echo "DATABASE_URL=postgresql://learner:$PASS@127.0.0.1:5432/todo" >> "$GITHUB_ENV"
+          echo "SECRET_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          if [ "$STAGE" -lt 15 ]; then
+            PGPASSWORD="$PASS" psql -h 127.0.0.1 -U learner -d todo -v ON_ERROR_STOP=1 -f src/schema_and_seed.sql
+          fi
+      - name: Capture integration tests
+        run: python -u evidence.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: practice-${{ matrix.stage }}
+          path: evidence/
+          retention-days: 5
