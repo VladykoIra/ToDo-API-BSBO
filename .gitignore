@@ -1,8 +1,13 @@
-# Игнорируемые файлы для git
 venv/
+.venv/
 __pycache__/
 *.pyc
 .env
-.DS_Store
+.pytest_cache/
+.vscode/
 *.db
-*.sqlite3
+
+.env
+.venv/
+__pycache__/
+*.py[cod]
