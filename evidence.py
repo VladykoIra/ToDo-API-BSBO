@@ -70,7 +70,8 @@ def call(method,path,code=200,body=None,role=""):
     if body is not None:
         if path.endswith("/login"):
             for k,v in body.items():
-                op.locator('tr').filter(has=page.locator('.parameter__name').filter(has_text=k)).locator("input").first.fill(v)
+                row=op.locator("tr").filter(has=page.locator(".parameter__name").filter(has_text=k)).last
+                row.locator("input").first.fill(v)
         else:
             op.locator("textarea.body-param__text").fill(json.dumps(body,ensure_ascii=False))
     if path.endswith("?q=a"):
@@ -144,6 +145,53 @@ def scenarios():
         c("PATCH",t+"/999/complete",404)
         c("DELETE",a,404)
         c("GET",s)
+def roles():
+    import asyncio, asyncpg
+    t="/api/v2/tasks"
+    auth="/api/v2/auth/"
+    s="/api/v2/stats"
+    passwords={r:secrets.token_urlsafe(15) for r in ["user","admin"]}
+    async def promote():
+        db=await asyncpg.connect(os.environ["DATABASE_URL"],ssl="require")
+        await db.execute("UPDATE public.users SET role='ADMIN' WHERE nickname='admin'")
+        await db.close()
+    call("GET",t,401)
+    for r,pw in passwords.items():
+        call("POST",auth+"register",201,{"nickname":r,"email":r+"@example.com","password":pw},r)
+    asyncio.run(promote())
+    tokens={}
+    ids={}
+    for r,pw in passwords.items():
+        form={"username":r+"@example.com","password":pw}
+        token=call("POST",auth+"login",200,form,r)["access_token"]
+        tokens[r]={"Authorization":"Bearer "+token}
+        page.set_extra_http_headers(tokens[r])
+        call("GET",auth+"me",role=r)
+        row=call("POST",t,201,{"title":"План "+r,"is_important":True,"deadline_at":date(0)},r)
+        ids[r]=row["id"]
+    for r,pw in passwords.items():
+        page.set_extra_http_headers(tokens[r])
+        me=t+"/"+str(ids[r])
+        other=t+"/"+str(ids["user" if r=="admin" else "admin"])
+        def req(m,path,code=200,body=None):
+            return call(m,path,code,body,r)
+        for path in [t,t+"/today",t+"/quadrant/Q1",t+"/search?q=План",t+"/status/pending",me,s,s+"/timing",s+"/deadlines"]:
+            req("GET",path)
+        req("GET",other,200 if r=="admin" else 404)
+        req("GET","/api/v2/admin/users",200 if r=="admin" else 403)
+        req("PUT",other,404,{"title":"Недоступная запись"})
+        req("PATCH",other+"/complete",404)
+        req("DELETE",other,404)
+        req("PUT",me,200,{"title":"План работы "+r})
+        temp=req("POST",t,201,{"title":"Временная задача","is_important":False})
+        item=t+"/"+str(temp["id"])
+        req("PATCH",item+"/complete")
+        req("DELETE",item)
+        new=secrets.token_urlsafe(19)
+        for old,expected in [("incorrect",400),(pw,200)]:
+            req("PATCH",auth+"change-password",expected,{"old_password":old,"new_password":new})
+        req("GET",auth+"me",401)
+        req("POST",auth+"login",200,{"username":r+"@example.com","password":new})
 if n==12:
     sp.run([sys.executable,"test_connection.py"],check=True)
     terminal("env -u DATABASE_URL python test_connection.py","error")
