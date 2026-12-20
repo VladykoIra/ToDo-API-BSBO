@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        stage: [9, 10, 11, 12, 13]
+        stage: [9, 10, 11, 12, 13, 15]
     env:
       STAGE: ${{ matrix.stage }}
       DISPLAY: ':97'
@@ -29,7 +29,7 @@ jobs:
           git archive $(python -c 'import json,os; print(json.load(open("revisions.json"))[os.environ["STAGE"]])') | tar x -C src
           pip install -q -r src/requirements.txt playwright pillow swagger-ui-bundle
           npm install --silent --prefix "$RUNNER_TEMP" swagger-ui-dist@5
-          sudo apt-get update -qq
+          sudo apt-get update -qq -o Acquire::Retries=1
           sudo apt-get install -y -qq xterm xdotool openbox > /dev/null
           curl -fsSL --retry 3 'https://update.code.visualstudio.com/latest/linux-x64/stable' -o /tmp/editor.tar.gz
           tar xzf /tmp/editor.tar.gz -C /tmp
@@ -45,6 +45,7 @@ jobs:
           echo "::add-mask::$PASS"
           sudo -u postgres psql -c "CREATE ROLE learner WITH LOGIN PASSWORD '$PASS'" -c 'CREATE DATABASE todo OWNER learner'
           echo "DATABASE_URL=postgresql://learner:$PASS@127.0.0.1:5432/todo" >> "$GITHUB_ENV"
+          if [ "$STAGE" = 15 ]; then echo "SCHEDULER_TEST=1" >> "$GITHUB_ENV"; fi
           echo "SECRET_KEY=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
           if [ "$STAGE" -lt 15 ]; then
             PGPASSWORD="$PASS" psql -h 127.0.0.1 -U learner -d todo -v ON_ERROR_STOP=1 -f src/schema_and_seed.sql

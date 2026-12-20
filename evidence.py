@@ -22,8 +22,8 @@ def editor():
     files={9:["main.py:84","README.md:24"],10:["main.py:1","routers/tasks.py:65"],11:["main.py:1","routers/tasks.py:86","routers/stats.py:1","database.py:30"],12:["database.py:44","models/task.py:1","test_connection.py:49"],13:["models/task.py:33","routers/tasks.py:97","routers/stats.py:35","schemas.py:30","database.py:82"],15:["scheduler.py:20","routers/tasks.py:108","routers/stats.py:60","deadlines.py:23"],16:["models/user.py:1","routers/auth.py:42","dependencies.py:30","routers/tasks.py:35","routers/admin.py:1","routers/stats.py:23"]}[n]
     for i,file in enumerate(files):
         path,line=file.split(":")
-        args=["/tmp/VSCode-linux-x64/bin/code","--user-data-dir=/tmp/profile","--disable-extensions","--disable-gpu","--disable-workspace-trust","--skip-welcome","--skip-release-notes","--reuse-window","--goto",str(P(path).absolute())+":"+line]
-        sp.Popen(args,stdout=sp.DEVNULL,stderr=sp.DEVNULL)
+        args=["/tmp/VSCode-linux-x64/bin/code","--user-data-dir=/tmp/profile","--no-sandbox","--disable-extensions","--disable-gpu","--disable-workspace-trust","--skip-welcome","--skip-release-notes","--reuse-window","--goto",str(P(path).absolute())+":"+line]
+        sp.Popen(args)
         time.sleep(8 if i==0 else 1.8)
         if i==0:
             win("key","alt+F10")
@@ -61,7 +61,8 @@ def call(method,path,code=200,body=None,role=""):
     if not op.count():
         op=page.locator('.opblock.opblock-'+method.lower()).filter(has=page.locator('.opblock-summary-path').filter(has_text=re.compile('^'+re.escape(key)+'$'))).first
     op.locator(".opblock-summary-control").click()
-    op.locator(".try-out__btn").click()
+    action=op.locator(".try-out__btn")
+    if "Try" in action.inner_text(): action.click()
     data={a.strip("{}"):b for a,b in zip(key.split("/"),route.path.split("/")) if a.startswith("{")}
     data.update({k:v[0] for k,v in parse_qs(route.query).items()})
     for k,v in data.items():
@@ -72,6 +73,8 @@ def call(method,path,code=200,body=None,role=""):
                 op.locator('tr').filter(has=page.locator('.parameter__name').filter(has_text=k)).locator("input").first.fill(v)
         else:
             op.locator("textarea.body-param__text").fill(json.dumps(body,ensure_ascii=False))
+    if path.endswith("?q=a"):
+        op.locator("input").first.evaluate("(el)=>el.removeAttribute('minlength')")
     with page.expect_response(lambda r:r.request.method==method and urlsplit(r.url).path==route.path) as response:
         op.locator("button.execute").click()
     resp=response.value
@@ -153,6 +156,19 @@ else:
             b=browser(p)
             try:
                 scenarios()
+                if n==15:
+                    import asyncio,asyncpg
+                    async def check():
+                        db=await asyncpg.connect(os.environ['DATABASE_URL'],ssl='require')
+                        await db.execute("UPDATE tasks SET is_urgent=true,quadrant='Q1' WHERE id=1")
+                        for i in range(65):
+                            row=await db.fetchrow('SELECT is_urgent,quadrant FROM tasks WHERE id=1')
+                            print("TIMER",i*5,dict(row))
+                            if not row["is_urgent"] and row["quadrant"]=="Q2":break
+                            await asyncio.sleep(5)
+                        else:raise RuntimeError("Timer")
+                        await db.close()
+                    asyncio.run(check())
             except Exception:
                 import traceback
                 traceback.print_exc()
